@@ -1,5 +1,6 @@
 import { CARS, PAINTS, UNDERGLOWS, type CarId } from './cars/catalog';
-import type { Mode } from './game/session';
+import { PERSONALITY_IDS } from './game/humanRival';
+import type { Mode, RivalId } from './game/session';
 import type { QualityChoice } from './render/quality';
 import { ATMOSPHERE_IDS, type AtmosphereId } from './render/atmosphere';
 import { CAMERA_MODES, type CameraMode } from './render/rig';
@@ -13,6 +14,7 @@ export interface Settings {
   course: CourseId;
   atmosphere: AtmosphereId;
   mode: Mode;
+  rival: RivalId;
   handling: 'arcade' | 'pro';
   camera: CameraMode;
   quality: QualityChoice;
@@ -21,7 +23,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  car: 'gt43', paint: CARS[0]!.paint, underglow: null, course: 'hakone', atmosphere: 'rain', mode: 'drift', handling: 'arcade',
+  car: 'gt43', paint: CARS[0]!.paint, underglow: null, course: 'hakone', atmosphere: 'rain', mode: 'drift', rival: 'takumi', handling: 'arcade',
   camera: 'chase', quality: 'auto', volume: 0.7, muted: false,
 };
 
@@ -47,6 +49,7 @@ export function parseSettings(text: string | null): Settings {
   pick('course', COURSE_IDS);
   pick('atmosphere', ATMOSPHERE_IDS);
   pick('mode', ['drift', 'chase']);
+  pick('rival', [...PERSONALITY_IDS, 'stock']);
   pick('handling', ['arcade', 'pro']);
   pick('camera', CAMERA_MODES);
   pick('quality', ['auto', 'high', 'medium', 'low']);

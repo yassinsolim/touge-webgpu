@@ -23,7 +23,7 @@ A drift racer for the browser: a wet mountain pass and a city expressway at nigh
 To drift, turn in, tap the handbrake, then hold the gas and steer into the slide. **Arcade assist** helps you hold the angle. **Pro sim** does not.
 
 - **Drift attack** scores angle, speed and distance to the guardrail. Linking slides raises the multiplier to x8, and hitting the wall loses the chain. Your best lap is saved as a ghost that you can export and share as a file.
-- **Rival chase** is a race against a car of similar power.
+- **Rival chase** is a race against a car of similar power. Pick the driver: **Keisuke** brakes late and slides the tail, **Takumi** holds a smooth, tidy line, **Ren** chases your gap and pounces on mistakes, and **Classic** is the original, exact driver.
 
 Two courses, three skies (rain, clear night, sunset) and five cars, with grip that follows the weather.
 
@@ -45,6 +45,7 @@ npm run test:e2e   # plays the production build in Chromium
 
 - **Rendering** uses three.js on WebGL 2, despite the repository's name. Wet asphalt is a planar reflection blurred by a puddle mask, and the picture passes through bloom, speed blur and ACES tone mapping. Quality drops or rises on its own to hold the frame rate.
 - **Physics** (`src/physics`) runs at a fixed 120 Hz with a load and a combined-slip tyre curve for each wheel, so the same inputs always give the same run.
+- **Rivals** (`src/game/humanRival.ts`) see what you do only after a human reaction time, misjudge corners a little, and turn the wheel in Fitts's-law movements that overshoot and correct. They follow a minimum-curvature racing line worked out from the course.
 - **Courses** (`src/world`) are closed splines with elevation and banking. The guardrails, scenery, minimap and the rival's driving line all come from the same curve.
 - **Sound** (`src/audio`) is synthesised with Web Audio: each engine has its own firing pattern, plus turbo, blow-off, tyres, exhaust pops and rain.
 

@@ -67,10 +67,14 @@ try {
       if (!software) await shot(page, `0${i + 2}-garage-${name.split(' ')[1].toLowerCase()}`);
     }
     await page.getByRole('button', { name: 'Bayshore', exact: true }).click();
+    check('rivals stay out of drift mode', !(await page.getByRole('button', { name: 'Keisuke' }).isVisible()));
+    await page.getByRole('button', { name: 'Rival chase' }).click();
+    await page.getByRole('button', { name: 'Keisuke' }).click();
     await page.reload();
     await ready(page);
     const course = await page.getByRole('button', { name: 'Bayshore', exact: true }).getAttribute('aria-pressed');
-    check('choices survive a reload', course === 'true');
+    const rival = await page.getByRole('button', { name: 'Keisuke' }).getAttribute('aria-pressed');
+    check('choices survive a reload', course === 'true' && rival === 'true');
   });
 
   await scene('hakone', { settings: { atmosphere: 'rain' } }, async (page) => {
