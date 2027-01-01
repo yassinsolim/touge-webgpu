@@ -11,6 +11,7 @@ import { beamMaterial } from '../world/materials';
 import { BodySurfaces, cut, endCap, range, sheet } from './body';
 import type { CarSpec } from './catalog';
 import { litByLamps } from './lighting';
+import { Windscreen } from './windscreen';
 
 export interface CarVisualState {
   /** Front wheel angle and steering wheel position, radians, positive left. */
@@ -55,6 +56,8 @@ export class CarModel {
   private readonly cabin = new Group();
   private readonly needles: Mesh[] = [];
   private readonly outerGlass: Mesh;
+  /** Rain or snow on the glass and the wipers, for the view from the seats. */
+  readonly windscreen: Windscreen;
 
   constructor(readonly spec: CarSpec, paint: number, underglow: number | null) {
     const b = spec.body;
@@ -203,6 +206,8 @@ export class CarModel {
     add(lining, new MeshStandardMaterial({ color: 0x141518, roughness: 0.95, side: DoubleSide }));
     this.outerGlass.renderOrder = 3;
     group.add(this.outerGlass);
+    this.windscreen = new Windscreen(cabin, roofA);
+    group.add(this.windscreen.mesh);
     group.add(numberPlate(b.sill + 0.28, -nose - 0.058));
 
     this.discs = [discMaterial(), discMaterial()];
@@ -263,6 +268,7 @@ export class CarModel {
   /** First-person views hide the outside of the glass and show the instruments. */
   setInside(inside: boolean): void {
     this.outerGlass.visible = !inside;
+    this.windscreen.mesh.visible = inside;
   }
 
   setLights(on: boolean): void {

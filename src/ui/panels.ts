@@ -26,8 +26,10 @@ export function settingsPanel(s: Settings, tier: string, on: {
   );
 }
 
-export function pausePanel(ghost: GhostRun | null, drift: boolean, on: {
-  resume(): void; restart(): void; photo(): void; settings(): void; exportGhost(): void; importGhost(file: File): void; leave(): void;
+const CSV_LABEL = 'Export lap telemetry (.csv)';
+
+export function pausePanel(ghost: GhostRun | null, drift: boolean, telemetry: boolean, on: {
+  resume(): void; restart(): void; photo(): void; settings(): void; exportGhost(): void; importGhost(file: File): void; exportTelemetry(): void; leave(): void;
 }): HTMLElement {
   const stack = h('div.stack', {}, button('Resume', on.resume, true), button('Restart', on.restart), button('Photo mode', on.photo), button('Settings', on.settings));
   if (drift) {
@@ -39,12 +41,13 @@ export function pausePanel(ghost: GhostRun | null, drift: boolean, on: {
     if (ghost) stack.append(button('Save ghost to a file', on.exportGhost));
     stack.append(button('Load a ghost file', () => file.click()), file);
   }
+  if (telemetry) stack.append(button(CSV_LABEL, on.exportTelemetry));
   stack.append(button('Back to showroom', on.leave));
   return h('div.panel.centre', { role: 'dialog', 'aria-label': 'Paused' }, h('h2', {}, 'Paused'), stack);
 }
 
 export function resultPanel(r: { won: boolean; time: number; margin: number; score: number; longest: number; rival: string }, on: {
-  again(): void; leave(): void;
+  again(): void; exportTelemetry(): void; leave(): void;
 }): HTMLElement {
   const row = (k: string, v: string): Node[] => [h('dt', {}, k), h('dd', {}, v)];
   return h('div.panel.centre', { role: 'dialog', 'aria-label': 'Result' },
@@ -53,7 +56,7 @@ export function resultPanel(r: { won: boolean; time: number; margin: number; sco
       ...row('Time', clock(r.time)), ...row('Gap at the line', `${r.margin.toFixed(1)} m`),
       ...row('Drift score', r.score.toLocaleString('en')), ...row('Longest slide', `${r.longest.toFixed(1)} s`),
     ),
-    h('div.stack', {}, button('Race again', on.again, true), button('Back to showroom', on.leave)),
+    h('div.stack', {}, button('Race again', on.again, true), button(CSV_LABEL, on.exportTelemetry), button('Back to showroom', on.leave)),
   );
 }
 

@@ -1,10 +1,10 @@
 import {
   AdditiveBlending, BufferGeometry, Color, CylinderGeometry, DoubleSide, Float32BufferAttribute, Group, InstancedMesh,
-  Matrix4, Mesh, PlaneGeometry, Points, Quaternion, ShaderMaterial, Vector3, type Object3D,
+  Matrix4, Mesh, PlaneGeometry, Points, Quaternion, ShaderMaterial, Vector3, type MeshStandardMaterial, type Object3D,
 } from 'three';
 import { TAU, clamp, lerp, mod, noise2, rng, smoothstep } from '../math';
 import { FOG_GLSL, HASH_GLSL, fogUniforms, shared } from '../render/uniforms';
-import { textures } from '../render/textures';
+import { snowyPine, textures } from '../render/textures';
 import type { QualitySettings } from '../render/quality';
 import type { Cone } from '../game/session';
 import { box, instanceTiles, merge, placeLit, ribbon, type Profile } from './geometry';
@@ -17,6 +17,8 @@ import {
 import type { Track } from './track';
 
 const TOUGE_LAMPS: LampStyle = { spacing: 52, height: 7.2, reach: 2.6, colors: [0xff9440, 0xff9440, 0xffe2b8, 0xff9440, 0xbfe0ff], power: 210, pairs: false };
+/** Warm sodium light only, closer together: it has to carry through falling snow. */
+const WINTER_LAMPS: LampStyle = { ...TOUGE_LAMPS, spacing: 46, colors: [0xff9440, 0xffa04c, 0xff8a34], power: 120 };
 const HIGHWAY_LAMPS: LampStyle = { spacing: 44, height: 9.5, reach: 3.4, colors: [0xff9238, 0x49d6ff], power: 300, pairs: true };
 
 /** A course built around its track: road, roadside, scenery and the baked light between them. */
@@ -28,7 +30,7 @@ export class World {
   private readonly thinned: { mesh: InstancedMesh; full: number }[] = [];
 
   constructor(readonly track: Track, cones: readonly Cone[], quality: QualitySettings) {
-    const style = track.def.kind === 'touge' ? TOUGE_LAMPS : HIGHWAY_LAMPS;
+    const style = track.def.winter ? WINTER_LAMPS : track.def.kind === 'touge' ? TOUGE_LAMPS : HIGHWAY_LAMPS;
     const plan = layLamps(track, style, this.lamps);
     if (track.def.kind === 'touge') this.buildMountain();
     else this.buildExpressway();
@@ -74,7 +76,9 @@ export class World {
     const edge = track.railOffset + 0.5;
     const columns = track.def.kind === 'touge' ? 12 : 18;
     const profile: [number, number][] = Array.from({ length: columns + 1 }, (_, i) => [edge - (i / columns) * 2 * edge, 0]);
-    const material = roadMaterial({ halfWidth: track.def.halfWidth, highway: track.def.kind === 'highway' });
+    const material = roadMaterial({
+      halfWidth: track.def.halfWidth, highway: track.def.kind === 'highway', ice: track.def.winter ? track.ice : undefined,
+    });
     forChunks(track, (a, b) => this.group.add(asGround(new Mesh(ribbon(track, a, b, profile, this.lamps, { road: true }), material))));
   }
 
@@ -83,15 +87,16 @@ export class World {
     guardrails(track, lamps, group);
     chevrons(track, group);
     torii(track, 190, lamps, group);
-    gantry(track, 470, { main: '箱根峠', sub: 'Hakone Pass', distance: '4' }, '#0b5a3c', lamps, group);
-    gantry(track, track.length * 0.5, { main: '芦ノ湖', sub: 'Lake Ashi', distance: '7' }, '#0b5a3c', lamps, group);
-    gantry(track, track.length * 0.84, { main: '小田原', sub: 'Odawara', distance: '12' }, '#123f8a', lamps, group);
+    const signs: [number, string, string, string, string][] = track.def.winter
+      ? [[470, '秋名山', 'Mt. Akina', '4', '#0b5a3c'], [track.length * 0.5, '榛名湖', 'Lake Haruna', '6', '#0b5a3c'], [track.length * 0.9, '渋川', 'Shibukawa', '11', '#123f8a']]
+      : [[470, '箱根峠', 'Hakone Pass', '4', '#0b5a3c'], [track.length * 0.5, '芦ノ湖', 'Lake Ashi', '7', '#0b5a3c'], [track.length * 0.84, '小田原', 'Odawara', '12', '#123f8a']];
+    for (const [s, main, sub, distance, color] of signs) gantry(track, s, { main, sub, distance }, color, lamps, group);
 
     const ground = new Ground(track);
     // Shoulder: blends the road edge into the hillside.
     const r = track.railOffset;
     const offsets = [0.35, 1.4, 3.5, 7, 12, 18];
-    const earth = lampLit({ color: 0x1c2117, roughness: 1 });
+    const earth = lampLit({ color: track.def.winter ? 0xa9b6cb : 0x1c2117, roughness: 1 });
     const skirt = (side: number) => (i: number): Profile => {
       const h = track.heading[i]!;
       const tilt = Math.sin(track.bank[i]!);
@@ -113,7 +118,9 @@ export class World {
     group.add(asGround(new Mesh(ground.mesh(lamps), earth)));
     this.plantTrees(ground);
 
-    for (const [s, side] of [[120, 1], [track.length * 0.43, -1]] as const) {
+    const stops = [[120, 1], [track.length * 0.43, -1]] as const;
+    if (track.def.winter) this.snowbanks(earth, stops);
+    for (const [s, side] of stops) {
       const machines = vendingMachine();
       machines.applyMatrix4(roadside(track, s, side * (r + 1.7), 0, side > 0 ? -Math.PI / 2 : Math.PI / 2));
       group.add(machines);
@@ -122,6 +129,26 @@ export class World {
     }
     this.distantCity();
     this.ridges();
+  }
+
+  /** Ploughed snow: a low berm inside each guardrail and a lumpy bank behind it, open at the vending machines. */
+  private snowbanks(snow: MeshStandardMaterial, stops: readonly (readonly [number, number])[]): void {
+    const { track, group, lamps } = this;
+    const r = track.railOffset;
+    const bank = (side: number) => (i: number): Profile => {
+      const s = i * track.step;
+      const open = Math.max(0, ...stops.map(([at, where]) => (where === side ? smoothstep(9, 5, Math.abs(track.gap(at, s))) : 0)));
+      const lump = noise2(s * 0.09, side * 7) * 0.55 + noise2(s * 0.31, side * 19) * 0.3;
+      const high = track.inTunnel(s) ? -0.4 : (0.4 + lump * 0.5) * (1 - open) - open * 0.2;
+      const low = track.inTunnel(s) ? -0.4 : 0.05 + lump * 0.16;
+      const row: [number, number][] = [
+        [r - 0.75, -0.05], [r - 0.35, low], [r + 0.02, low + 0.06], [r + 0.1, high * 0.72], [r + 0.5, high], [r + 1.1, high * 0.92], [r + 2.1, -0.1],
+      ];
+      return side > 0 ? row.reverse() : row.map(([a, b]): [number, number] => [-a, b]);
+    };
+    forChunks(track, (a, b) => {
+      for (const side of [1, -1]) group.add(asGround(new Mesh(ribbon(track, a, b, bank(side), lamps), snow)));
+    });
   }
 
   private plantTrees(ground: Ground): void {
@@ -155,7 +182,7 @@ export class World {
       const v = new Vector3(p.getX(i) * 1.6, 0.55, p.getZ(i) * 1.6).normalize();
       n.setXYZ(i, v.x, v.y, v.z);
     }
-    const map = textures().pine;
+    const map = track.def.winter ? snowyPine() : textures().pine;
     map.userData.keep = true;
     const needles = lampLit({ map, alphaTest: 0.42, side: DoubleSide, roughness: 1, color: 0xb9c7bb }, true);
     for (const mesh of instanceTiles(tree, needles, at, 130, lamps, 3)) {

@@ -105,8 +105,8 @@ export function canvasTexture(
   return t;
 }
 
-/** A conifer seen from the side, drawn branch by branch. */
-function makePine(): CanvasTexture {
+/** A conifer seen from the side, drawn branch by branch, with snow lying on the boughs in winter. */
+function makePine(snow: boolean): CanvasTexture {
   return canvasTexture(256, 512, (g, w, h) => {
     const random = rng(23);
     g.strokeStyle = '#1c1611';
@@ -142,6 +142,17 @@ function makePine(): CanvasTexture {
         g.moveTo(w / 2, y);
         g.quadraticCurveTo(w / 2 + side * length * 0.5, y + drop * 0.2, x1, y + drop);
         g.stroke();
+        if (!snow) continue;
+        g.strokeStyle = `rgb(${205 + random() * 40}, ${214 + random() * 34}, 250)`;
+        for (let k = length * 0.12; k <= length; k += 4) {
+          const f = k / length;
+          if (random() < 0.25) continue;
+          g.lineWidth = 2 + random() * 3 * (1 - f * 0.5);
+          g.beginPath();
+          g.moveTo(w / 2 + side * k, y + drop * f * f - 2);
+          g.lineTo(w / 2 + side * (k + 5), y + drop * f * f - 1);
+          g.stroke();
+        }
       }
     }
   });
@@ -156,8 +167,16 @@ let library: Library | null = null;
 
 /** Built once, on first use, and kept for the life of the page. */
 export function textures(): Library {
-  library ??= { noise: makeNoise(), asphalt: makeAsphalt(), pine: makePine() };
+  library ??= { noise: makeNoise(), asphalt: makeAsphalt(), pine: makePine(false) };
   return library;
+}
+
+let winterPine: Texture | null = null;
+
+/** Only the snowy course needs this one, so it is drawn when that course first loads. */
+export function snowyPine(): Texture {
+  winterPine ??= makePine(true);
+  return winterPine;
 }
 
 export const SIGN_FONT = '"Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", "Segoe UI", sans-serif';

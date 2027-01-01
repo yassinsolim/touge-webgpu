@@ -5,11 +5,11 @@ import { racingLine } from '../game/racingLine';
 import { Session, type RivalId } from '../game/session';
 import { DEFAULTS, parseSettings } from '../settings';
 import { STEP, type Controls } from '../physics/vehicle';
-import { COURSES } from '../world/courses';
+import { COURSES, COURSE_IDS } from '../world/courses';
 import { Track, type CourseId } from '../world/track';
 
 const IDLE: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
-const TRACKS = { hakone: new Track(COURSES.hakone), bayshore: new Track(COURSES.bayshore) };
+const TRACKS = { hakone: new Track(COURSES.hakone), bayshore: new Track(COURSES.bayshore), akina: new Track(COURSES.akina) };
 
 interface Run { time: number; steer: number[]; slide: number; worstHit: number; finite: boolean }
 
@@ -66,8 +66,8 @@ function reaction(rival: RivalId, seed: number): number {
 
 // Whole laps of simulation: slow on a busy CI machine.
 describe('human-like rivals', { timeout: 60_000 }, () => {
-  it.each(PERSONALITY_IDS)('%s laps both courses in the dry and the wet without hitting anything hard', (id) => {
-    for (const course of ['hakone', 'bayshore'] as const) {
+  it.each(PERSONALITY_IDS)('%s laps every course in the dry and the wet without hitting anything hard', (id) => {
+    for (const course of COURSE_IDS) {
       for (const grip of [1, 0.86]) {
         for (const car of CARS) {
           const run = lap(race(id, course, 3, grip, car.id), -20);
@@ -80,10 +80,11 @@ describe('human-like rivals', { timeout: 60_000 }, () => {
     }
   });
 
-  it.each(PERSONALITY_IDS)('%s is quicker than the stock rival on level terms', (id) => {
+  it.each(PERSONALITY_IDS)('%s is quicker than the stock rival on level terms, and as quick on ice', (id) => {
     for (const course of ['hakone', 'bayshore'] as const) {
       expect(lap(race(id, course), 0).time).toBeLessThan(lap(race('stock', course), 0).time);
     }
+    expect(lap(race(id, 'akina'), 0).time).toBeLessThan(lap(race('stock', 'akina'), 0).time * 1.01);
   });
 
   it.each(PERSONALITY_IDS)('%s turns the wheel no faster than hands can', (id) => {
@@ -112,7 +113,7 @@ describe('human-like rivals', { timeout: 60_000 }, () => {
 });
 
 describe('racing line', () => {
-  it.each(['hakone', 'bayshore'] as const)('%s: stays on the road and opens up the tightest corners', (course) => {
+  it.each(COURSE_IDS)('%s: stays on the road and opens up the tightest corners', (course) => {
     const track = TRACKS[course];
     const room = track.def.halfWidth - 1.5;
     const line = racingLine(track, room);

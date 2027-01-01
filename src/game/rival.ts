@@ -1,6 +1,6 @@
 import { GRAVITY, clamp, clamp01, mod, wrapAngle } from '../math';
 import type { Controls, Vehicle } from '../physics/vehicle';
-import { newTrackSample, type Projection, type Track } from '../world/track';
+import { ICE_GRIP, newTrackSample, type Projection, type Track } from '../world/track';
 
 /** Cornering and braking the rival plans for, as fractions of g at full surface grip. */
 const CORNER_G = 0.92;
@@ -8,23 +8,29 @@ const BRAKE_G = 0.72;
 
 /**
  * Fastest speed at each track sample: the cornering limit, then a backward pass so
- * the car can always brake down to the next slow point.
+ * the car can always brake down to the next slow point. Ice anywhere across the road
+ * counts, since the car may have to leave its line.
  */
 export function speedProfile(
   track: Track, grip: number, topSpeed: number, curvature: Float64Array = track.curvature, cornerG = CORNER_G, brakeG = BRAKE_G,
 ): Float64Array {
   const n = track.n;
   const limit = new Float64Array(n);
+  const held = new Float64Array(n).fill(grip);
+  for (const [at, , halfLength] of track.ice) {
+    const reach = Math.ceil(halfLength / track.step) + 1;
+    const middle = Math.round(at / track.step);
+    for (let j = -reach; j <= reach; j++) held[mod(middle + j, n)] = grip * ICE_GRIP;
+  }
   for (let i = 0; i < n; i++) {
     let k = 0;
     for (let j = -3; j <= 3; j++) k = Math.max(k, Math.abs(curvature[mod(i + j, n)]!));
-    limit[i] = Math.min(topSpeed, Math.sqrt((cornerG * GRAVITY * grip) / Math.max(k, 1e-5)));
+    limit[i] = Math.min(topSpeed, Math.sqrt((cornerG * GRAVITY * held[i]!) / Math.max(k, 1e-5)));
   }
-  const brake = brakeG * GRAVITY * grip;
   for (let i = 2 * n - 1; i >= 0; i--) {
     const a = i % n;
     const b = (i + 1) % n;
-    limit[a] = Math.min(limit[a]!, Math.sqrt(limit[b]! ** 2 + 2 * brake * track.step));
+    limit[a] = Math.min(limit[a]!, Math.sqrt(limit[b]! ** 2 + 2 * brakeG * GRAVITY * held[a]! * track.step));
   }
   return limit;
 }

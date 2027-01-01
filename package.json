@@ -1,6 +1,6 @@
 {
   "name": "nightfall-touge",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "Midnight mountain touge and expressway drift racer for the browser. Every mesh, shader and sound is procedural.",

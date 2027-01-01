@@ -1,16 +1,16 @@
 import { clamp, clamp01 } from '../math';
 import type { Controls } from '../physics/vehicle';
 
-export type Action = 'camera' | 'recover' | 'photo' | 'pause' | 'mute' | 'confirm' | 'next' | 'previous';
+export type Action = 'camera' | 'recover' | 'photo' | 'pause' | 'mute' | 'wipers' | 'confirm' | 'next' | 'previous';
 export type Device = 'keyboard' | 'gamepad' | 'touch';
 
 const ACTION_KEYS: Record<string, Action> = {
-  KeyC: 'camera', KeyR: 'recover', KeyP: 'photo', Escape: 'pause', KeyM: 'mute', Enter: 'confirm', KeyE: 'next', KeyQ: 'previous',
+  KeyC: 'camera', KeyR: 'recover', KeyP: 'photo', Escape: 'pause', KeyM: 'mute', KeyV: 'wipers', Enter: 'confirm', KeyE: 'next', KeyQ: 'previous',
 };
 const DRIVE_KEYS = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
 /** Standard mapping: button index to action. */
 const PAD_BUTTONS: readonly (readonly [number, Action])[] = [
-  [0, 'confirm'], [3, 'camera'], [1, 'recover'], [9, 'pause'], [8, 'photo'], [14, 'previous'], [15, 'next'],
+  [0, 'confirm'], [3, 'camera'], [1, 'recover'], [9, 'pause'], [8, 'photo'], [12, 'wipers'], [14, 'previous'], [15, 'next'],
 ];
 const DEAD_ZONE = 0.12;
 

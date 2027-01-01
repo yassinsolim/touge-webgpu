@@ -43,7 +43,7 @@ export class Hud {
     this.chain = h('div.chain', {}, this.angle, h('div', {}, this.mult, this.points, this.grace));
     this.gap = h('div.gap', {}, this.place, this.metres, h('div.rail', {}, this.marker));
     this.keys = h('div.keys');
-    this.keys.innerHTML = '<b>WASD</b> drive, <b>Space</b> handbrake, <b>C</b> camera, <b>R</b> reset, <b>P</b> photo';
+    this.keys.innerHTML = '<b>WASD</b> drive, <b>Space</b> handbrake, <b>C</b> camera, <b>V</b> wipers, <b>R</b> reset, <b>P</b> photo';
     this.timing = h('div.timing', {}, this.time, this.split, this.best);
     this.el = h('section.hud', { 'aria-label': 'Driving display', hidden: true },
       this.timing, h('div.total', {}, this.total, this.totalNote), this.map, this.dial, this.chain, this.call, this.count, this.gap, this.keys, buttons,
