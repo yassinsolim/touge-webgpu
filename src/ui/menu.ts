@@ -1,4 +1,6 @@
 import { CARS, PAINTS, UNDERGLOWS, carById, type CarId } from '../cars/catalog';
+import { PERSONALITIES, PERSONALITY_IDS } from '../game/humanRival';
+import type { RivalId } from '../game/session';
 import { ATMOSPHERES, ATMOSPHERE_IDS, type AtmosphereId } from '../render/atmosphere';
 import type { Settings } from '../settings';
 import { COURSES, COURSE_IDS } from '../world/courses';
@@ -15,6 +17,8 @@ const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
 const SHORT_SKY: Record<AtmosphereId, string> = { rain: 'Midnight rain', night: 'Clear night', sunset: 'Sunset' };
 const SHORT_COURSE: Record<CourseId, string> = { hakone: 'Mt. Hakone', bayshore: 'Bayshore' };
 
+const CLASSIC = 'The original driver: steady and exact';
+
 export class Menu {
   readonly el: HTMLElement;
   private readonly maker = h('p.maker');
@@ -25,6 +29,8 @@ export class Menu {
   private readonly tabs: HTMLButtonElement[];
   private readonly paints: HTMLButtonElement[];
   private readonly glows: HTMLButtonElement[];
+  private readonly rivals: HTMLElement;
+  private readonly rivalNote = h('small');
   private readonly driveNote = h('small');
 
   constructor(private readonly settings: Settings, private readonly events: MenuEvents) {
@@ -42,6 +48,12 @@ export class Menu {
     this.glows = UNDERGLOWS.map((u) => swatch(u.name, u.color, () => this.update({ underglow: u.color })));
 
     const row = (label: string, body: HTMLElement): HTMLElement => h('div.row', {}, h('p', {}, label), body);
+    const drivers: { id: RivalId; label: string; title: string }[] = [
+      ...PERSONALITY_IDS.map((id) => ({ id, label: PERSONALITIES[id].name, title: PERSONALITIES[id].style })),
+      { id: 'stock', label: 'Classic', title: CLASSIC },
+    ];
+    this.rivals = row('Rival', h('div', {}, choice(drivers, s.rival, (rival) => this.update({ rival })).el, this.rivalNote));
+    this.rivals.classList.add('rivals');
     this.el = h('section.showroom', { 'aria-label': 'Showroom' },
       h('header.mark', {}, h('span', { lang: 'ja', 'aria-hidden': 'true' }, '夜峠'), h('h1', {}, 'Nightfall', h('br'), 'Touge')),
       h('div.corner', {}, h('button.icon', { type: 'button', onclick: () => events.settings() }, 'Settings')),
@@ -53,6 +65,7 @@ export class Menu {
         row('Course', choice(COURSE_IDS.map((id) => ({ id, label: SHORT_COURSE[id], title: COURSES[id].tagline })), s.course, (course) => this.update({ course })).el),
         row('Sky', choice(ATMOSPHERE_IDS.map((id) => ({ id, label: SHORT_SKY[id], title: ATMOSPHERES[id].note })), s.atmosphere, (atmosphere) => this.update({ atmosphere })).el),
         row('Mode', choice([{ id: 'drift', label: 'Drift attack' }, { id: 'chase', label: 'Rival chase' }], s.mode, (mode) => this.update({ mode })).el),
+        this.rivals,
         row('Handling', choice([
           { id: 'arcade', label: 'Arcade assist', title: 'Helps you hold a slide' }, { id: 'pro', label: 'Pro sim', title: 'No help at all' },
         ], s.handling, (handling) => this.update({ handling })).el),
@@ -91,6 +104,8 @@ export class Menu {
     press(this.tabs, (i) => CARS[i]!.id === s.car);
     press(this.paints, (i) => PAINTS[i]!.color === s.paint);
     press(this.glows, (i) => UNDERGLOWS[i]!.color === s.underglow);
+    this.rivals.hidden = s.mode !== 'chase';
+    put(this.rivalNote, s.rival === 'stock' ? CLASSIC : PERSONALITIES[s.rival].style);
     put(this.driveNote, COURSES[s.course].name);
   }
 }

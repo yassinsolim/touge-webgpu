@@ -325,7 +325,7 @@ export class App {
     const ghost = this.importedGhost?.course === s.course ? this.importedGhost : this.storedGhost(s.course);
     const session = new Session({
       track, mode: s.mode, car: s.car, paint: s.paint, handling: s.handling, grip: ATMOSPHERES[s.atmosphere].grip,
-      rivalCar: rivalFor(s.car), ghost,
+      rivalCar: rivalFor(s.car), rival: s.rival, rivalSeed: Math.floor(Math.random() * 2 ** 32), ghost,
     });
     this.session = session;
     if (this.world?.track !== track) {
@@ -751,7 +751,7 @@ export class App {
     this.touch.hidden = true;
     const again = (): void => this.restart();
     this.open(
-      resultPanel({ ...e, score: session.scorer.total, longest: session.scorer.longest, rival: session.rival!.spec.name }, {
+      resultPanel({ ...e, score: session.scorer.total, longest: session.scorer.longest, rival: session.rivalName }, {
         again, leave: () => { this.close(); this.enterShowroom(); },
       }),
       again,

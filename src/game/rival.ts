@@ -10,15 +10,17 @@ const BRAKE_G = 0.72;
  * Fastest speed at each track sample: the cornering limit, then a backward pass so
  * the car can always brake down to the next slow point.
  */
-export function speedProfile(track: Track, grip: number, topSpeed: number): Float64Array {
+export function speedProfile(
+  track: Track, grip: number, topSpeed: number, curvature: Float64Array = track.curvature, cornerG = CORNER_G, brakeG = BRAKE_G,
+): Float64Array {
   const n = track.n;
   const limit = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     let k = 0;
-    for (let j = -3; j <= 3; j++) k = Math.max(k, Math.abs(track.curvature[mod(i + j, n)]!));
-    limit[i] = Math.min(topSpeed, Math.sqrt((CORNER_G * GRAVITY * grip) / Math.max(k, 1e-5)));
+    for (let j = -3; j <= 3; j++) k = Math.max(k, Math.abs(curvature[mod(i + j, n)]!));
+    limit[i] = Math.min(topSpeed, Math.sqrt((cornerG * GRAVITY * grip) / Math.max(k, 1e-5)));
   }
-  const brake = BRAKE_G * GRAVITY * grip;
+  const brake = brakeG * GRAVITY * grip;
   for (let i = 2 * n - 1; i >= 0; i--) {
     const a = i % n;
     const b = (i + 1) % n;
@@ -40,8 +42,21 @@ export function pursue(car: Vehicle, targetX: number, targetZ: number): number {
   return clamp((wheel / lock) * (1.15 + car.speed * 0.022), -1, 1);
 }
 
-export class RivalDriver {
+/** Whoever is at the wheel of the other car. */
+export interface Rival {
   /** Lane offset the rival is heading for, metres left of centre. */
+  lane: number;
+  /** Back to the grid, in the given lane. */
+  reset(lane: number): void;
+  /**
+   * Sets the controls for one step. `playerGap` is how far the player is ahead along the
+   * road, metres; `playerLateral` is their offset.
+   */
+  drive(car: Vehicle, road: Projection, playerGap: number, playerLateral: number, out: Controls): Controls;
+}
+
+/** The stock rival: sees everything at once and steers exactly where it means to. */
+export class RivalDriver implements Rival {
   lane = 0;
   private readonly profile: Float64Array;
   private readonly point = newTrackSample();
@@ -50,10 +65,13 @@ export class RivalDriver {
     this.profile = speedProfile(track, grip, topSpeed);
   }
 
+  reset(lane: number): void {
+    this.lane = lane;
+  }
+
   /**
-   * `playerGap` is how far the player is ahead along the road, metres; `playerLateral`
-   * is their offset. The rival takes the inside line, moves over to pass or to defend,
-   * and eases its pace slightly with the gap so the race stays close.
+   * Takes the inside line, moves over to pass or to defend, and eases its pace slightly
+   * with the gap so the race stays close.
    */
   drive(car: Vehicle, road: Projection, playerGap: number, playerLateral: number, out: Controls): Controls {
     const track = this.track;

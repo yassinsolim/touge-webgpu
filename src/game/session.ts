@@ -6,9 +6,12 @@ import {
 import { newProjection, type Projection, type Track } from '../world/track';
 import { DriftScorer, type DriftEvent } from './drift';
 import { GhostRecorder, type GhostRun } from './ghost';
-import { RivalDriver } from './rival';
+import { HumanRival, PERSONALITIES, type PersonalityId } from './humanRival';
+import { RivalDriver, type Rival } from './rival';
 
 export type Mode = 'drift' | 'chase';
+/** Who drives the other car in a chase. */
+export type RivalId = PersonalityId | 'stock';
 export type Phase = 'countdown' | 'running' | 'finished';
 
 /** What the renderer needs to draw a car. */
@@ -108,6 +111,10 @@ export interface SessionOptions {
   handling: Handling;
   grip: number;
   rivalCar?: CarId;
+  /** The stock driver unless a personality is named. */
+  rival?: RivalId;
+  /** Varies a personality's judgement from race to race. */
+  rivalSeed?: number;
   ghost: GhostRun | null;
 }
 
@@ -120,6 +127,8 @@ export class Session {
   readonly mode: Mode;
   readonly player: Entrant;
   readonly rival: Entrant | null;
+  /** The driver if they have a name, otherwise their car. */
+  readonly rivalName: string;
   readonly scorer = new DriftScorer();
   readonly cones: Cone[] = [];
   phase: Phase = 'countdown';
@@ -138,7 +147,7 @@ export class Session {
   private readonly grip: number;
   private readonly paint: number;
   private readonly recorder = new GhostRecorder();
-  private readonly driver: RivalDriver | null;
+  private readonly driver: Rival | null;
   private readonly rivalControls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private readonly held: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: true };
   private readonly coast: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
@@ -160,9 +169,15 @@ export class Session {
     if (this.mode === 'chase') {
       const spec = carById(options.rivalCar ?? 'r340');
       this.rival = new Entrant(spec, 'rival');
-      this.driver = new RivalDriver(this.track, this.grip, spec.drive.boost > 1.5 ? 74 : 68);
+      const topSpeed = spec.drive.boost > 1.5 ? 74 : 68;
+      const who = options.rival ?? 'stock';
+      this.rivalName = who === 'stock' ? spec.name : PERSONALITIES[who].name;
+      this.driver = who === 'stock'
+        ? new RivalDriver(this.track, this.grip, topSpeed)
+        : new HumanRival(this.track, this.grip, topSpeed, spec.drive, who, options.rivalSeed ?? 1);
     } else {
       this.rival = null;
+      this.rivalName = '';
       this.driver = null;
     }
     if (this.track.def.kind === 'highway') this.layCones();
@@ -176,7 +191,7 @@ export class Session {
     if (this.rival) {
       this.rival.place(this.track, 14, lane);
       this.rival.progress = 14;
-      this.driver!.lane = lane;
+      this.driver!.reset(lane);
     }
     this.phase = 'countdown';
     this.countdown = COUNTDOWN;
