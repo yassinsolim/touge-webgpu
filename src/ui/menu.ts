@@ -11,11 +11,12 @@ export interface MenuEvents {
   change(part: Partial<Settings>): void;
   drive(): void;
   settings(): void;
+  tune(): void;
 }
 
 const hex = (c: number): string => `#${c.toString(16).padStart(6, '0')}`;
-const SHORT_SKY: Record<AtmosphereId, string> = { rain: 'Midnight rain', night: 'Clear night', sunset: 'Sunset' };
-const SHORT_COURSE: Record<CourseId, string> = { hakone: 'Mt. Hakone', bayshore: 'Bayshore' };
+const SHORT_SKY: Record<AtmosphereId, string> = { rain: 'Rain', snow: 'Snow', night: 'Night', sunset: 'Sunset' };
+const SHORT_COURSE: Record<CourseId, string> = { hakone: 'Mt. Hakone', bayshore: 'Bayshore', akina: 'Mt. Akina' };
 
 const CLASSIC = 'The original driver: steady and exact';
 
@@ -54,16 +55,29 @@ export class Menu {
     ];
     this.rivals = row('Rival', h('div', {}, choice(drivers, s.rival, (rival) => this.update({ rival })).el, this.rivalNote));
     this.rivals.classList.add('rivals');
+    const sky = choice(
+      ATMOSPHERE_IDS.map((id) => ({ id, label: SHORT_SKY[id], title: `${ATMOSPHERES[id].name}: ${ATMOSPHERES[id].note}` })), s.atmosphere,
+      (atmosphere) => this.update({ atmosphere }),
+    );
+    // The snowy pass opens in falling snow, and the snow stays there. Any sky can still be picked after.
+    const pickCourse = (course: CourseId): void => {
+      const atmosphere = COURSES[course].winter ? 'snow' : s.atmosphere === 'snow' ? 'rain' : s.atmosphere;
+      sky.set(atmosphere);
+      this.update({ course, atmosphere });
+    };
     this.el = h('section.showroom', { 'aria-label': 'Showroom' },
       h('header.mark', {}, h('span', { lang: 'ja', 'aria-hidden': 'true' }, '夜峠'), h('h1', {}, 'Nightfall', h('br'), 'Touge')),
-      h('div.corner', {}, h('button.icon', { type: 'button', onclick: () => events.settings() }, 'Settings')),
+      h('div.corner', {},
+        h('button.icon', { type: 'button', onclick: () => events.tune() }, 'Tune'),
+        h('button.icon', { type: 'button', onclick: () => events.settings() }, 'Settings'),
+      ),
       h('div.car', {}, this.maker, this.name, this.spec, this.blurb, bars),
       h('nav.picker', { 'aria-label': 'Cars' }, h('div.tabs', {}, ...this.tabs)),
       h('div.setup', {},
         row('Paint', h('div.swatches', { role: 'group' }, ...this.paints)),
         row('Underglow', h('div.swatches', { role: 'group' }, ...this.glows)),
-        row('Course', choice(COURSE_IDS.map((id) => ({ id, label: SHORT_COURSE[id], title: COURSES[id].tagline })), s.course, (course) => this.update({ course })).el),
-        row('Sky', choice(ATMOSPHERE_IDS.map((id) => ({ id, label: SHORT_SKY[id], title: ATMOSPHERES[id].note })), s.atmosphere, (atmosphere) => this.update({ atmosphere })).el),
+        row('Course', choice(COURSE_IDS.map((id) => ({ id, label: SHORT_COURSE[id], title: COURSES[id].tagline })), s.course, pickCourse).el),
+        row('Sky', sky.el),
         row('Mode', choice([{ id: 'drift', label: 'Drift attack' }, { id: 'chase', label: 'Rival chase' }], s.mode, (mode) => this.update({ mode })).el),
         this.rivals,
         row('Handling', choice([

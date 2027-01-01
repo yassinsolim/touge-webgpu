@@ -9,8 +9,11 @@ import { CarModel, IDLE_STATE, type CarVisualState } from './cars/model';
 import { Smoke, Sparks } from './effects/particles';
 import { Rain } from './effects/rain';
 import { SkidMarks } from './effects/skids';
+import { Snow } from './effects/snow';
+import { Wipers } from './effects/wipers';
 import { exportGhost, importGhost, loadGhost, sampleGhost, saveGhost, type GhostFrame, type GhostRun } from './game/ghost';
 import { Session, blendPose, type Entrant, type Pose, type SessionEvent } from './game/session';
+import { telemetryCsv } from './game/telemetry';
 import { Input, type Action } from './input/input';
 import { DEG, clamp, clamp01, damp, lerp, smoothstep } from './math';
 import { ATMOSPHERES, Atmosphere } from './render/atmosphere';
@@ -19,6 +22,7 @@ import { QualityGovernor, TIERS, guessTier, type QualitySettings, type Tier } fr
 import { CAMERA_MODES, CameraRig, OrbitRig, place } from './render/rig';
 import { CAR_LAMPS, shared } from './render/uniforms';
 import { loadSettings, saveSettings, type Settings } from './settings';
+import { tunePanel } from './tuning/panel';
 import { h } from './ui/dom';
 import { Hud } from './ui/hud';
 import { Menu } from './ui/menu';
@@ -76,6 +80,13 @@ export interface Snapshot {
   triangles: number;
   audio: boolean;
   renderer: string;
+  /** Share of the surface's grip under the player: 1, or less on ice. */
+  grip: number;
+  rivalProgress: number | null;
+  snowing: boolean;
+  /** Wiper stroke, 0 parked. */
+  wiper: number;
+  steerAngle: number;
 }
 
 export class App {
@@ -94,6 +105,9 @@ export class App {
   private readonly rendererName: string;
 
   private readonly rain = new Rain(TIERS.high.rain);
+  private readonly snow = new Snow(TIERS.high.rain);
+  private readonly wipers = new Wipers();
+  private readonly wiperButton: HTMLElement;
   private readonly smoke = new Smoke(TIERS.high.particles);
   private readonly sparks = new Sparks(160);
   private readonly skids = new SkidMarks(8);
@@ -163,16 +177,18 @@ export class App {
       b.intensity = 0;
       this.course.add(b, b.target);
     }
-    this.course.add(this.tailLight, this.skids.mesh, this.smoke.mesh, this.sparks.mesh, this.rain.mesh);
+    this.course.add(this.tailLight, this.skids.mesh, this.smoke.mesh, this.sparks.mesh, this.rain.mesh, this.snow.mesh);
 
     this.menu = new Menu(this.settings, {
       change: (part) => this.changed(part),
       drive: () => void this.drive(),
       settings: () => this.openSettings(),
+      tune: () => this.openTune(),
     });
     const icon = (label: string, text: string, a: Action): HTMLElement =>
       h('button.icon', { type: 'button', 'aria-label': label, onclick: () => this.act(a) }, text);
-    this.hud = new Hud(h('div.topbar', {}, icon('Change camera', 'View', 'camera'), icon('Reset to the road', 'Reset', 'recover'), icon('Pause', 'Pause', 'pause')));
+    this.wiperButton = icon('Change wiper speed', 'Wipers', 'wipers');
+    this.hud = new Hud(h('div.topbar', {}, this.wiperButton, icon('Change camera', 'View', 'camera'), icon('Reset to the road', 'Reset', 'recover'), icon('Pause', 'Pause', 'pause')));
     this.touch = touchControls(this.input);
     ui.append(this.menu.el, this.hud.el, this.touch, this.overlay, this.note, this.veil);
 
@@ -214,7 +230,9 @@ export class App {
       lateral: road?.lateral ?? 0,
       headingError: car && road ? Math.atan2(Math.sin(car.heading - road.heading), Math.cos(car.heading - road.heading)) : 0,
       curvatureAhead: s && car && road ? s.track.sample(road.s + 8 + car.speed * 0.75, aheadSample).curvature : 0,
-      progress: s?.player.progress ?? 0, time: s?.time ?? 0, lap: s?.lap ?? 0,
+      progress: s?.player.progress ?? 0, rivalProgress: s?.rival?.progress ?? null, time: s?.time ?? 0, lap: s?.lap ?? 0,
+      grip: s && road ? s.track.gripAt(road.s, road.lateral) : 1, snowing: this.snow.mesh.visible, wiper: this.wipers.phase,
+      steerAngle: (car?.steerAngle ?? 0) * DEG,
       score: s?.scorer.total ?? 0, chain: s?.scorer.chain ?? 0, multiplier: s?.scorer.multiplier ?? 1,
       gap: s?.rival ? s.gap : null, ghostVisible: this.hologram?.group.visible ?? false,
       smoke: this.smoke.alive, skids: this.skids.laid,
@@ -324,7 +342,7 @@ export class App {
     const track = this.world?.track.def.id === s.course ? this.world.track : new Track(COURSES[s.course]);
     const ghost = this.importedGhost?.course === s.course ? this.importedGhost : this.storedGhost(s.course);
     const session = new Session({
-      track, mode: s.mode, car: s.car, paint: s.paint, handling: s.handling, grip: ATMOSPHERES[s.atmosphere].grip,
+      track, mode: s.mode, car: s.car, paint: s.paint, tuning: s.tuning, handling: s.handling, grip: ATMOSPHERES[s.atmosphere].grip,
       rivalCar: rivalFor(s.car), rival: s.rival, rivalSeed: Math.floor(Math.random() * 2 ** 32), ghost,
     });
     this.session = session;
@@ -353,7 +371,7 @@ export class App {
     this.rig.mode = s.camera;
     this.rig.cut();
     this.orbit.active = false;
-    this.player.model.setInside(this.rig.mode === 'cockpit');
+    this.showInside(this.rig.mode === 'cockpit');
     this.sound.startEngines(session.player.spec.voice, session.rival?.spec.voice ?? null);
     await this.renderer.compileAsync(this.course, this.camera);
     // One frame behind the curtain uploads textures and buffers.
@@ -454,6 +472,10 @@ export class App {
     const preset = this.atmosphere.preset;
     world.lightAt(this.camera.position.x, this.camera.position.y, this.camera.position.z, this.lampColor);
     this.rain.update(preset.rain * (1 - this.cover), this.rig.velocity, this.lampColor);
+    this.snow.update(preset.snow * (1 - this.cover), this.rig.velocity, this.lampColor);
+    const falling = Math.max(preset.rain, preset.snow) * (1 - this.cover);
+    this.wipers.update(step, falling);
+    player.model.windscreen.update(step, this.wipers, falling, preset.snow > 0, car.speed, this.lampColor);
     this.atmosphere.follow(pose.x, pose.y, pose.z);
 
     const p = this.pipeline;
@@ -705,12 +727,13 @@ export class App {
   private openPause(): void {
     const session = this.session!;
     this.open(
-      pausePanel(session.ghost, session.mode === 'drift', {
+      pausePanel(session.ghost, session.mode === 'drift', session.telemetry.length > 0, {
         resume: () => this.resume(),
         restart: () => this.restart(),
         photo: () => this.enterPhoto(),
         settings: () => this.openSettings(),
         exportGhost: () => download(new Blob([exportGhost(session.ghost!)], { type: 'application/json' }), `nightfall-${session.ghost!.course}-${session.ghost!.score}.json`),
+        exportTelemetry: () => this.saveTelemetry(),
         importGhost: (file) => void this.loadGhostFile(file),
         leave: () => { this.close(); this.enterShowroom(); },
       }),
@@ -752,10 +775,21 @@ export class App {
     const again = (): void => this.restart();
     this.open(
       resultPanel({ ...e, score: session.scorer.total, longest: session.scorer.longest, rival: session.rivalName }, {
-        again, leave: () => { this.close(); this.enterShowroom(); },
+        again, exportTelemetry: () => this.saveTelemetry(), leave: () => { this.close(); this.enterShowroom(); },
       }),
       again,
     );
+  }
+
+  private saveTelemetry(): void {
+    const { telemetry, track, player } = this.session!;
+    download(new Blob([telemetryCsv(telemetry)], { type: 'text/csv' }), `nightfall-${track.def.id}-${player.spec.id}-telemetry.csv`);
+  }
+
+  private openTune(): void {
+    const s = this.settings;
+    const close = (): void => this.close();
+    this.open(tunePanel(carById(s.car), s.tuning, { change: (t) => { s.tuning = t; saveSettings(s); }, close }), close);
   }
 
   private openSettings(): void {
@@ -785,7 +819,7 @@ export class App {
     this.sound.suspend(true);
     this.hud.el.hidden = true;
     this.touch.hidden = true;
-    this.player!.model.setInside(false);
+    this.showInside(false);
     const o = this.orbit;
     o.active = true;
     o.target.set(pose.x, pose.y + 0.55, pose.z);
@@ -812,7 +846,7 @@ export class App {
   private leavePhoto(): void {
     this.orbit.active = false;
     this.renderer.domElement.ondblclick = null;
-    this.player!.model.setInside(this.rig.mode === 'cockpit');
+    this.showInside(this.rig.mode === 'cockpit');
     this.rig.cut();
     this.resume();
   }
@@ -883,6 +917,7 @@ export class App {
       this.session!.recover();
       this.rig.cut();
     } else if (a === 'photo') this.enterPhoto();
+    else if (a === 'wipers') this.say(`Wipers ${this.wipers.next()}`);
     else if (a === 'pause') this.pause();
   }
 
@@ -891,7 +926,12 @@ export class App {
     saveSettings(this.settings);
     this.rig.mode = mode;
     this.rig.cut();
-    this.player?.model.setInside(mode === 'cockpit');
+    this.showInside(mode === 'cockpit');
+  }
+
+  private showInside(inside: boolean): void {
+    this.player?.model.setInside(inside);
+    this.wiperButton.hidden = !inside;
   }
 
   private unlockSound(): void {
@@ -908,6 +948,7 @@ export class App {
     this.renderer.shadowMap.enabled = q.shadows;
     this.atmosphere.key.castShadow = q.shadows;
     this.rain.setDensity(q.rain);
+    this.snow.setDensity(q.rain);
     this.smoke.limit = q.particles;
     this.world?.setScenery(q.scenery);
     this.resize();

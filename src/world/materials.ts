@@ -1,9 +1,10 @@
 import {
-  AdditiveBlending, Color, DoubleSide, MeshStandardMaterial, ShaderMaterial, type IUniform, type MeshStandardMaterialParameters,
+  AdditiveBlending, Color, DoubleSide, MeshStandardMaterial, ShaderMaterial, Vector4, type IUniform, type MeshStandardMaterialParameters,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { FOG_GLSL, HASH_GLSL, fogUniforms, shared } from '../render/uniforms';
 import { textures } from '../render/textures';
+import type { IcePatch } from './track';
 
 /** Adds the baked lamp light (`aLight`) to a standard material. */
 export function lampLit(parameters: MeshStandardMaterialParameters, foliage = false): MeshStandardMaterial {
@@ -35,6 +36,8 @@ function addLampLight(shader: WebGLProgramParametersWithUniforms): void {
 export interface RoadStyle {
   halfWidth: number;
   highway: boolean;
+  /** Ice on a winter course, middles in metres along the lap. */
+  ice?: readonly IcePatch[];
 }
 
 /**
@@ -43,8 +46,9 @@ export interface RoadStyle {
  */
 export function roadMaterial(style: RoadStyle): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0 });
-  m.defines = { ...m.defines, ...(style.highway ? { HIGHWAY: '' } : {}) };
-  m.customProgramCacheKey = () => `road-${style.highway}`;
+  const { ice } = style;
+  m.defines = { ...m.defines, ...(style.highway ? { HIGHWAY: '' } : {}), ...(ice ? { ICE_COUNT: ice.length } : {}) };
+  m.customProgramCacheKey = () => `road-${style.highway}-${ice?.length ?? 0}`;
   m.onBeforeCompile = (shader) => {
     addLampLight(shader);
     Object.assign(shader.uniforms, {
@@ -57,6 +61,7 @@ export function roadMaterial(style: RoadStyle): MeshStandardMaterial {
       uReflectionMatrix: shared.uReflectionMatrix,
       uReflectionOn: shared.uReflectionOn,
       uHalf: { value: style.halfWidth },
+      uIce: { value: ice?.map((p) => new Vector4(...p)) ?? [] },
     } satisfies Record<string, IUniform>);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aRoad;\nvarying vec4 vRoad;\nvarying vec3 vWorld;')
@@ -77,6 +82,9 @@ varying vec3 vWorld;
 uniform sampler2D uAsphalt, uNoise, uReflection;
 uniform mat4 uReflectionMatrix;
 uniform float uTime, uWet, uRain, uReflectionOn, uHalf;
+#ifdef ICE_COUNT
+uniform vec4 uIce[ICE_COUNT];
+#endif
 ${HASH_GLSL}
 // Painted line of half width w centred where d is zero, antialiased.
 float line(float d, float w) {
@@ -154,6 +162,25 @@ low += track * 0.07 + smoothstep(uHalf - 1.6, uHalf, abs(lateral)) * 0.08;
 float puddle = smoothstep(0.66 - wetness * 0.12, 0.78 - wetness * 0.12, low) * smoothstep(0.1, 0.5, wetness) * (1.0 - strip);
 float damp = clamp(wetness * (0.75 + 0.6 * low), 0.0, 1.0);
 surface *= mix(1.0, 0.5, max(damp, puddle));
+#ifdef ICE_COUNT
+  // Same ovals as Track.gripAt, so what looks slippery is.
+  float ice = 0.0;
+  for (int i = 0; i < ICE_COUNT; i++) {
+    ice = max(ice, smoothstep(1.0, 0.8, length(vec2((along - uIce[i].x) / uIce[i].z, (lateral - uIce[i].y) / uIce[i].w))));
+  }
+  float frost = texture2D(uNoise, ground * 0.17).r;
+  float veins = smoothstep(0.03, 0.0, abs(texture2D(uNoise, ground * 0.11 + 0.4).g - 0.5));
+  // A white, frosted edge makes each patch readable from a distance.
+  float rim = smoothstep(0.95, 0.35, ice) * (0.5 + frost);
+  float drift = texture2D(uNoise, vec2(lateral * 0.06, along * 0.017)).b;
+  float snow = smoothstep(uHalf - 1.9, uHalf - 0.2, abs(lateral) + (drift - 0.5) * 3.0);
+  snow = max(snow, 0.5 * smoothstep(0.5, 0.72, frost) * (1.0 - track));
+  snow *= (1.0 - ice) * (1.0 - sheltered);
+  surface = mix(surface, vec3(0.5, 0.56, 0.66) * (0.8 + 0.4 * stones.b), snow);
+  surface = mix(surface, vec3(0.2, 0.42, 0.56) + vec3(0.4, 0.42, 0.4) * max(veins, rim), ice * 0.92);
+  puddle = max(puddle * (1.0 - snow), ice * 0.5);
+  damp = max(damp * (1.0 - snow), ice);
+#endif
 diffuseColor.rgb = surface;
 float roadRoughness = mix(mix(0.9, 0.74, track), 0.36, damp);
 roadRoughness = mix(roadRoughness, 0.5, clamp(white, 0.0, 1.0) * (1.0 - damp));

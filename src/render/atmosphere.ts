@@ -6,7 +6,7 @@ import { HASH_GLSL, shared } from './uniforms';
 import { textures } from './textures';
 import type { Pipeline } from './pipeline';
 
-export type AtmosphereId = 'rain' | 'night' | 'sunset';
+export type AtmosphereId = 'rain' | 'snow' | 'night' | 'sunset';
 
 interface AtmospherePreset {
   name: string;
@@ -33,6 +33,7 @@ interface AtmospherePreset {
   lampGain: number;
   wet: number;
   rain: number;
+  snow: number;
   grip: number;
   exposure: number;
   saturation: number;
@@ -46,25 +47,32 @@ export const ATMOSPHERES: Record<AtmosphereId, AtmospherePreset> = {
     zenith: 0x0a101d, horizon: 0x26344e, glow: 0xff9a52, glowGain: 0.3, cloud: 1, cloudColor: 0x2a3040, stars: 0,
     lightFrom: [0.4, 0.8, -0.35], disc: 0xffffff, discGain: 0, light: 0x8fb0dd, lightGain: 1,
     skyFill: 0x40587c, groundFill: 0x0a0c10, fillGain: 2, fog: 0x1a2436, fogDensity: 0.0042,
-    lampGain: 1.15, wet: 1, rain: 1, grip: 0.86, exposure: 1.45, saturation: 1.1, bloom: 1, environment: 1.7,
+    lampGain: 1.15, wet: 1, rain: 1, snow: 0, grip: 0.86, exposure: 1.45, saturation: 1.1, bloom: 1, environment: 1.7,
+  },
+  snow: {
+    name: 'Midnight Snowfall', note: 'Cold, slick road and drifting snow',
+    zenith: 0x0b1120, horizon: 0x303c58, glow: 0xff9a52, glowGain: 0.25, cloud: 1, cloudColor: 0x343b4e, stars: 0,
+    lightFrom: [0.4, 0.8, -0.35], disc: 0xffffff, discGain: 0, light: 0x9db6e0, lightGain: 0.9,
+    skyFill: 0x4a5f88, groundFill: 0x1a2030, fillGain: 1.6, fog: 0x222c42, fogDensity: 0.0046,
+    lampGain: 1.1, wet: 0.35, rain: 0, snow: 1, grip: 0.86, exposure: 1.35, saturation: 1.1, bloom: 1, environment: 1.5,
   },
   night: {
     name: 'Clear Neon Night', note: 'Cold air, damp patches',
     zenith: 0x070c1f, horizon: 0x25365f, glow: 0xff7a48, glowGain: 0.75, cloud: 0.25, cloudColor: 0x1b2440, stars: 1,
     lightFrom: [-0.45, 0.62, 0.5], disc: 0xdfe9ff, discGain: 5, light: 0x9db8ee, lightGain: 1.5,
     skyFill: 0x4a68a0, groundFill: 0x0b0d14, fillGain: 2, fog: 0x141f3c, fogDensity: 0.0017,
-    lampGain: 1.1, wet: 0.42, rain: 0, grip: 0.97, exposure: 1.4, saturation: 1.16, bloom: 1, environment: 1.7,
+    lampGain: 1.1, wet: 0.42, rain: 0, snow: 0, grip: 0.97, exposure: 1.4, saturation: 1.16, bloom: 1, environment: 1.7,
   },
   sunset: {
     name: 'Golden Sunset', note: 'Dry and warm, full grip',
     zenith: 0x27406f, horizon: 0xf0a060, glow: 0xff7a30, glowGain: 1.1, cloud: 0.55, cloudColor: 0xe08a66, stars: 0,
     lightFrom: [-0.86, 0.2, -0.42], disc: 0xffd9a0, discGain: 30, light: 0xffb070, lightGain: 8,
     skyFill: 0x8e9cc4, groundFill: 0x3a2c22, fillGain: 3.6, fog: 0xc08a68, fogDensity: 0.00125,
-    lampGain: 0.3, wet: 0, rain: 0, grip: 1, exposure: 1.05, saturation: 1.08, bloom: 0.7, environment: 1.5,
+    lampGain: 0.3, wet: 0, rain: 0, snow: 0, grip: 1, exposure: 1.05, saturation: 1.08, bloom: 0.7, environment: 1.5,
   },
 };
 
-export const ATMOSPHERE_IDS: readonly AtmosphereId[] = ['rain', 'night', 'sunset'];
+export const ATMOSPHERE_IDS: readonly AtmosphereId[] = ['rain', 'snow', 'night', 'sunset'];
 
 const SKY_VERTEX = /* glsl */ `
 varying vec3 vDirection;

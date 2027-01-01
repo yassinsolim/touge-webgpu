@@ -7,7 +7,9 @@ import { newProjection, type Projection, type Track } from '../world/track';
 import { DriftScorer, type DriftEvent } from './drift';
 import { GhostRecorder, type GhostRun } from './ghost';
 import { HumanRival, PERSONALITIES, type PersonalityId } from './humanRival';
+import { tuneCar, type Tuning } from '../tuning/tuning';
 import { RivalDriver, type Rival } from './rival';
+import { TelemetryRecorder, type TelemetryRow } from './telemetry';
 
 export type Mode = 'drift' | 'chase';
 /** Who drives the other car in a chase. */
@@ -92,8 +94,9 @@ export class Entrant {
     const rel = car.heading - road.heading;
     const tilt = Math.sin(road.bank);
     // Nose-up is negative about the car's left axis; suspension adds squat and roll.
-    const pitch = -Math.atan(road.grade * Math.cos(rel) + tilt * Math.sin(rel)) - car.accelForward * 0.0042;
-    const roll = Math.atan(-road.grade * Math.sin(rel) + tilt * Math.cos(rel)) + car.accelLeft * 0.0062;
+    const sway = car.chassis.compliance;
+    const pitch = -Math.atan(road.grade * Math.cos(rel) + tilt * Math.sin(rel)) - car.accelForward * 0.0042 * sway;
+    const roll = Math.atan(-road.grade * Math.sin(rel) + tilt * Math.cos(rel)) + car.accelLeft * 0.0062 * sway;
     pose.x = car.x;
     pose.z = car.z;
     pose.y = k === 1 ? road.height : lerp(pose.y, road.height, k);
@@ -107,6 +110,8 @@ export interface SessionOptions {
   track: Track;
   mode: Mode;
   car: CarId;
+  /** Garage settings of the player's car. The rival stays stock. */
+  tuning?: Tuning;
   paint: number;
   handling: Handling;
   grip: number;
@@ -147,6 +152,8 @@ export class Session {
   private readonly grip: number;
   private readonly paint: number;
   private readonly recorder = new GhostRecorder();
+  private readonly logger = new TelemetryRecorder();
+  private lastLap: TelemetryRow[] | null = null;
   private readonly driver: Rival | null;
   private readonly rivalControls: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   private readonly held: Controls = { throttle: 0, brake: 0, steer: 0, handbrake: true };
@@ -165,7 +172,8 @@ export class Session {
     this.paint = options.paint;
     this.ghost = options.mode === 'drift' ? options.ghost : null;
     this.bestSectors = Array.from({ length: this.track.def.sectors }, () => null);
-    this.player = new Entrant(carById(options.car), options.handling);
+    const car = carById(options.car);
+    this.player = new Entrant(options.tuning ? tuneCar(car, options.tuning) : car, options.handling);
     if (this.mode === 'chase') {
       const spec = carById(options.rivalCar ?? 'r340');
       this.rival = new Entrant(spec, 'rival');
@@ -204,12 +212,18 @@ export class Session {
     this.leadHold = 0;
     this.scorer.reset();
     this.recorder.reset();
+    this.logger.reset();
     for (const c of this.cones) {
       c.down = 0;
       c.clipped = false;
     }
     this.events.length = 0;
     this.measureGap();
+  }
+
+  /** The last full lap, or the one under way if there is none yet. */
+  get telemetry(): readonly TelemetryRow[] {
+    return this.lastLap ?? this.logger.rows;
   }
 
   /** Puts the player back on the centre line where they are. Costs the chain. */
@@ -250,12 +264,12 @@ export class Session {
       input = this.coast;
     }
 
-    player.step(input, this.grip);
+    player.step(input, this.grip * track.gripAt(player.road.s, player.road.lateral));
     if (rival) {
       if (this.phase !== 'countdown') {
         this.driver!.drive(rival.car, rival.road, this.gap, player.road.lateral, this.rivalControls);
       }
-      rival.step(this.rivalControls, this.grip);
+      rival.step(this.rivalControls, this.grip * track.gripAt(rival.road.s, rival.road.lateral));
     }
     const contact = rival
       ? collideCars(player.car, rival.car, player.spec.body.length, rival.spec.body.length, HALF_WIDTH)
@@ -288,6 +302,7 @@ export class Session {
       const p = player.pose;
       this.recorder.record(dt, p.x, p.y, p.z, p.heading, p.pitch, p.roll, player.car.steerAngle);
     }
+    this.logger.record(this.time, player.progress - (this.lap - 1) * track.length, player.car);
     this.updateProgress(dt);
   }
 
@@ -347,6 +362,8 @@ export class Session {
     this.lapStart = 0;
     this.scorer.reset();
     this.recorder.reset();
+    this.lastLap = this.logger.rows;
+    this.logger.reset();
     for (const c of this.cones) c.clipped = false;
   }
 

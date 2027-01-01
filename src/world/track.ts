@@ -1,4 +1,10 @@
-import { clamp, lerp, mod } from '../math';
+import { clamp, lerp, mod, smoothstep } from '../math';
+
+/** Grip left on glazed asphalt. */
+export const ICE_GRIP = 0.68;
+
+/** An oval of ice: middle as a fraction of a lap, metres left of centre, half length and half width in metres. */
+export type IcePatch = readonly [at: number, lateral: number, halfLength: number, halfWidth: number];
 
 export interface CourseDef {
   id: CourseId;
@@ -19,8 +25,10 @@ export interface CourseDef {
   /** Tunnel sections as fractions of a lap. */
   tunnels: readonly (readonly [number, number])[];
   sectors: number;
+  /** Snow on the ground, and where the road is iced over. */
+  winter?: { ice: readonly IcePatch[] };
 }
-export type CourseId = 'hakone' | 'bayshore';
+export type CourseId = 'hakone' | 'bayshore' | 'akina';
 
 export interface TrackSample {
   x: number;
@@ -71,6 +79,8 @@ export class Track {
   readonly curvature: Float64Array;
   /** Distance from the centre line to the guardrail face. */
   readonly railOffset: number;
+  /** Ice patches with their middles in metres along the lap. */
+  readonly ice: readonly IcePatch[];
 
   constructor(def: CourseDef) {
     this.def = def;
@@ -100,6 +110,7 @@ export class Track {
     }
     this.length = length;
     this.step = length / n;
+    this.ice = (def.winter?.ice ?? []).map(([at, ...oval]) => [at * length, ...oval]);
 
     let previous = 0;
     for (let i = 0; i <= n; i++) {
@@ -203,6 +214,16 @@ export class Track {
   inTunnel(s: number): boolean {
     const f = mod(s, this.length) / this.length;
     return this.def.tunnels.some(([a, b]) => f >= a && f <= b);
+  }
+
+  /** Share of the surface's normal grip at a point on the road. The road shader draws ice with the same formula. */
+  gripAt(s: number, lateral: number): number {
+    let ice = 0;
+    for (const [at, side, halfLength, halfWidth] of this.ice) {
+      const d = Math.hypot(this.gap(at, s) / halfLength, (lateral - side) / halfWidth);
+      ice = Math.max(ice, smoothstep(1, 0.8, d));
+    }
+    return lerp(1, ICE_GRIP, ice);
   }
 
   private distance2(i: number, x: number, z: number): number {

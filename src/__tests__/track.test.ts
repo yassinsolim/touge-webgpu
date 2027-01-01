@@ -30,12 +30,13 @@ describe.each(COURSE_IDS)('%s spline', (id) => {
   });
 
   it('keeps separate stretches of road clear of each other', () => {
+    let nearest = Infinity;
     for (let i = 0; i < track.n; i += 3) {
       for (let j = i + 60; j < track.n - Math.max(0, 60 - i); j += 3) {
-        const d = Math.hypot(track.x[j]! - track.x[i]!, track.z[j]! - track.z[i]!);
-        expect(d).toBeGreaterThan(track.railOffset * 2 + 8);
+        nearest = Math.min(nearest, Math.hypot(track.x[j]! - track.x[i]!, track.z[j]! - track.z[i]!));
       }
     }
+    expect(nearest).toBeGreaterThan(track.railOffset * 2 + 8);
   });
 
   it('projects a placed point back to the same distance, offset and height', () => {
@@ -75,5 +76,30 @@ describe('course character', () => {
     const t = new Track(COURSES.hakone);
     expect(t.gap(t.length - 5, 5)).toBeCloseTo(10);
     expect(t.gap(5, t.length - 5)).toBeCloseTo(-10);
+  });
+});
+
+describe('Mt. Akina', () => {
+  const t = new Track(COURSES.akina);
+  it('drops down a mountain through hairpins in both directions', () => {
+    expect(Math.max(...t.y) - Math.min(...t.y)).toBeGreaterThan(90);
+    expect(Math.max(...t.curvature)).toBeGreaterThan(1 / 30);
+    expect(Math.min(...t.curvature)).toBeLessThan(-1 / 30);
+  });
+  it('ice takes grip down to 0.68 in the middle of a patch and leaves the rest of the road alone', () => {
+    expect(t.ice.length).toBeGreaterThan(5);
+    for (const [at, lateral, halfLength, halfWidth] of t.ice) {
+      expect(t.inTunnel(at)).toBe(false);
+      expect(t.gripAt(at, lateral)).toBeCloseTo(0.68, 9);
+      expect(t.gripAt(at + halfLength + 1, lateral)).toBe(1);
+      // There is always a dry way past.
+      const clear = lateral > 0 ? lateral - halfWidth + t.def.halfWidth : t.def.halfWidth - lateral - halfWidth;
+      expect(clear).toBeGreaterThan(2.3);
+      expect(t.gripAt(at, lateral > 0 ? 1.15 - t.def.halfWidth : t.def.halfWidth - 1.15)).toBe(1);
+    }
+  });
+  it('other courses have no ice', () => {
+    const hakone = new Track(COURSES.hakone);
+    for (let s = 0; s < hakone.length; s += 25) expect(hakone.gripAt(s, 0)).toBe(1);
   });
 });

@@ -47,7 +47,8 @@ export async function openGame(browser, url, { settings = {}, ...context } = {})
 }
 
 export const snap = (page) => page.evaluate(() => window.nightfall());
-export const ready = (page) => page.waitForFunction(() => window.nightfall?.().ready, null, { timeout: 90_000 });
+/** The page is ready once the veil has finished fading, so a picture taken now shows the game. */
+export const ready = (page) => page.waitForFunction(() => window.nightfall?.().ready && getComputedStyle(document.querySelector('.veil')).opacity === '0', null, { timeout: 90_000 });
 
 export async function drive(page) {
   await page.getByRole('button', { name: /^Drive/ }).click();

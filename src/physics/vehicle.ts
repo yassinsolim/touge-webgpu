@@ -33,7 +33,20 @@ export interface DriveSpec {
   downforce: number;
   /** Total brake torque over all wheels, N·m. */
   brake: number;
+  /** Garage settings. As delivered when absent. */
+  chassis?: Chassis;
 }
+
+export interface Chassis {
+  /** Share of braking done by the front wheels. */
+  frontBrake: number;
+  /** Most the front wheels can turn, radians. */
+  lock: number;
+  /** Body movement on the springs: 1 as delivered, more is softer. */
+  compliance: number;
+}
+
+export const STOCK_CHASSIS: Chassis = { frontBrake: 0.64, lock: 0.72, compliance: 1 };
 
 export interface Controls {
   throttle: number;
@@ -68,8 +81,18 @@ const PEAK_SLIP = Math.tan(Math.PI / 2 / TYRE_C) / TYRE_B;
 const WHEEL_INERTIA = 1.6;
 const ENGINE_INERTIA = 0.16;
 const SHIFT_TIME = 0.16;
-const MAX_LOCK = 0.72;
 const MAX_SPEED = 105;
+/** Share of crank torque that reaches the wheels. */
+export const DRIVELINE = 0.88;
+
+/** Torque fraction at a rev fraction, from the points of an engine's curve. */
+export function torqueFraction(curve: DriveSpec['curve'], rev: number): number {
+  let i = 1;
+  while (i < curve.length - 1 && rev > curve[i]![0]) i++;
+  const [r0, t0] = curve[i - 1]!;
+  const [r1, t1] = curve[i]!;
+  return lerp(t0, t1, clamp01((rev - r0) / (r1 - r0)));
+}
 
 /**
  * Planar four-wheel car. Each tyre has its own load, spin and combined slip; the
@@ -78,6 +101,7 @@ const MAX_SPEED = 105;
  */
 export class Vehicle {
   readonly spec: DriveSpec;
+  readonly chassis: Chassis;
   handling: Handling;
 
   x = 0;
@@ -121,6 +145,7 @@ export class Vehicle {
 
   constructor(spec: DriveSpec, handling: Handling = 'arcade') {
     this.spec = spec;
+    this.chassis = spec.chassis ?? STOCK_CHASSIS;
     this.handling = handling;
     this.rpm = spec.idle;
   }
@@ -191,16 +216,18 @@ export class Vehicle {
     const b = spec.wheelbase * spec.frontWeight;
     const half = spec.trackWidth / 2;
     const weight = spec.mass * GRAVITY + spec.downforce * u * u;
-    const pitchShift = (spec.mass * this.accelForward * spec.cgHeight) / spec.wheelbase / 2;
-    const rollShift = (spec.mass * this.accelLeft * spec.cgHeight) / spec.trackWidth / 2;
+    // Soft springs let the body lean further out, which moves a little more weight.
+    const lever = spec.cgHeight * (1 + 0.12 * (this.chassis.compliance - 1));
+    const pitchShift = (spec.mass * this.accelForward * lever) / spec.wheelbase / 2;
+    const rollShift = (spec.mass * this.accelLeft * lever) / spec.trackWidth / 2;
     const nominal = (spec.mass * GRAVITY) / 4;
 
     const R = spec.wheelRadius;
     const ratio = Math.abs(this.ratio());
     const inertiaFromEngine = (ENGINE_INERTIA * ratio * ratio) / 2;
-    const frontLock = MAX_LOCK;
-    const cosS = Math.cos(clamp(this.steerAngle, -frontLock, frontLock));
-    const sinS = Math.sin(clamp(this.steerAngle, -frontLock, frontLock));
+    const { frontBrake } = this.chassis;
+    const cosS = Math.cos(this.steerAngle);
+    const sinS = Math.sin(this.steerAngle);
 
     let fx = 0;
     let fy = 0;
@@ -225,7 +252,7 @@ export class Vehicle {
       const axle = front ? spec.frontDrive : 1 - spec.frontDrive;
       const inertia = WHEEL_INERTIA + (axle > 0 ? inertiaFromEngine * axle : 0);
       const held = !front && this.handbrake;
-      const brakeShare = front ? 0.32 : 0.18;
+      const brakeShare = (front ? frontBrake : 1 - frontBrake) / 2;
       const brakeTorque = brake * spec.brake * brakeShare + (held ? spec.brake * 0.45 : 0);
 
       let mu = (front ? spec.gripFront : spec.gripRear) * surface.grip;
@@ -266,7 +293,7 @@ export class Vehicle {
     fx -= spec.drag * u * Math.abs(u) + 0.012 * weight * clamp(u, -1, 1);
     const ax = fx / spec.mass - GRAVITY * surface.slopeForward;
     const ay = fy / spec.mass - GRAVITY * surface.slopeLeft;
-    const settle = damp(9, dt);
+    const settle = damp(9 / this.chassis.compliance, dt);
     this.accelForward += (fx / spec.mass - this.accelForward) * settle;
     this.accelLeft += (fy / spec.mass - this.accelLeft) * settle;
 
@@ -299,9 +326,9 @@ export class Vehicle {
 
     const cooling = damp(0.16 + speed * 0.006, dt);
     const work = (Math.min(Math.abs(u), 60) / 60) * dt;
-    this.heatFront = clamp01(this.heatFront + this.brake * work * 1.15 - this.heatFront * cooling);
+    this.heatFront = clamp01(this.heatFront + this.brake * frontBrake * work * 1.8 - this.heatFront * cooling);
     this.heatRear = clamp01(
-      this.heatRear + (this.brake * 0.6 + (this.handbrake ? 0.7 : 0)) * work - this.heatRear * cooling,
+      this.heatRear + (this.brake * (1 - frontBrake) * 1.67 + (this.handbrake ? 0.7 : 0)) * work - this.heatRear * cooling,
     );
   }
 
@@ -313,15 +340,16 @@ export class Vehicle {
 
     // Less lock at speed: full lock at 200 km/h would only plough the front tyres.
     const grip = lerp(0.56, 0.085, smoothstep(4, 62, speed) ** 0.62);
+    const { lock } = this.chassis;
     let angle: number;
     if (pro) {
-      angle = this.steerInput * Math.max(grip, 0.6 * sliding);
+      angle = this.steerInput * Math.max(grip, 0.83 * lock * sliding);
     } else {
       // Point the wheels down the road in a slide and let the driver trim around that.
       const counter = beta * sliding * 0.9;
       angle = this.steerInput * lerp(grip, 0.2, sliding) + counter;
     }
-    this.steerAngle = clamp(angle, -MAX_LOCK, MAX_LOCK);
+    this.steerAngle = clamp(angle, -lock, lock);
   }
 
   /**
@@ -341,13 +369,15 @@ export class Vehicle {
         : 0;
     const authority = Math.max(sliding, entry, powerOver);
     const hold = Math.max(throttle, input.handbrake ? 1 : 0);
-    const wanted = arcade ? -this.steerInput * lerp(0.22, 0.82, hold) : 0;
+    // The steering lock decides how far round the car can be held.
+    const reach = this.chassis.lock / STOCK_CHASSIS.lock;
+    const wanted = arcade ? -this.steerInput * lerp(0.22, 0.82, hold) * reach : 0;
     const error = clamp(beta - wanted, -0.9, 0.9);
     const target = pathRate + error * 3.4;
     this.yawRate += (target - this.yawRate) * damp(5.5, dt) * authority;
     // Gentle stability when gripping, and a hard stop before the car comes round.
     this.yawRate += (pathRate - this.yawRate) * damp(1.6, dt) * (1 - authority);
-    const over = Math.abs(beta) - 1.05;
+    const over = Math.abs(beta) - 1.05 * Math.max(1, reach);
     if (over > 0 && Math.abs(beta) < 2.2) this.yawRate += Math.sign(beta) * over * 22 * dt;
   }
 
@@ -407,14 +437,7 @@ export class Vehicle {
     }
 
     if (this.shiftTimer > 0) return 0;
-    let fraction = 0;
-    const c = spec.curve;
-    for (let i = 1; i < c.length; i++) {
-      if (rev <= c[i]![0] || i === c.length - 1) {
-        fraction = lerp(c[i - 1]![1], c[i]![1], clamp01((rev - c[i - 1]![0]) / (c[i]![0] - c[i - 1]![0])));
-        break;
-      }
-    }
+    let fraction = torqueFraction(spec.curve, rev);
     if (wheelRpm > spec.redline) fraction = 0;
     if (this.handling !== 'pro') {
       // Traction control: trims runaway wheelspin but leaves enough to steer with the throttle.
@@ -425,7 +448,7 @@ export class Vehicle {
     const charge = spec.boost > 0 ? 0.58 + 0.42 * (this.boost / spec.boost) : 1;
     const engineBrake = (1 - this.throttle) * rev * 38 * Math.sign(this.drivenSpin());
     const crank = spec.torque * fraction * charge * this.throttle;
-    return (this.gear === -1 ? -1 : 1) * crank * Math.abs(this.ratio()) * 0.88 - engineBrake * Math.abs(this.ratio());
+    return (this.gear === -1 ? -1 : 1) * crank * Math.abs(this.ratio()) * DRIVELINE - engineBrake * Math.abs(this.ratio());
   }
 
   private shift(gear: number): void {

@@ -5,12 +5,14 @@ import type { QualityChoice } from './render/quality';
 import { ATMOSPHERE_IDS, type AtmosphereId } from './render/atmosphere';
 import { CAMERA_MODES, type CameraMode } from './render/rig';
 import { COURSE_IDS } from './world/courses';
+import { STOCK, parseTuning, type Tuning } from './tuning/tuning';
 import type { CourseId } from './world/track';
 
 export interface Settings {
   car: CarId;
   paint: number;
   underglow: number | null;
+  tuning: Tuning;
   course: CourseId;
   atmosphere: AtmosphereId;
   mode: Mode;
@@ -23,7 +25,7 @@ export interface Settings {
 }
 
 export const DEFAULTS: Settings = {
-  car: 'gt43', paint: CARS[0]!.paint, underglow: null, course: 'hakone', atmosphere: 'rain', mode: 'drift', rival: 'takumi', handling: 'arcade',
+  car: 'gt43', paint: CARS[0]!.paint, underglow: null, tuning: STOCK, course: 'hakone', atmosphere: 'rain', mode: 'drift', rival: 'takumi', handling: 'arcade',
   camera: 'chase', quality: 'auto', volume: 0.7, muted: false,
 };
 
@@ -55,6 +57,7 @@ export function parseSettings(text: string | null): Settings {
   pick('quality', ['auto', 'high', 'medium', 'low']);
   pick('muted', [true, false]);
   if (typeof raw.volume === 'number' && raw.volume >= 0 && raw.volume <= 1) out.volume = raw.volume;
+  out.tuning = parseTuning(raw.tuning);
   return out;
 }
 

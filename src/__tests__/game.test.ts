@@ -6,7 +6,7 @@ import { RivalDriver, pursue, speedProfile } from '../game/rival';
 import { Session, type SessionEvent } from '../game/session';
 import { STEP, Vehicle, type Controls } from '../physics/vehicle';
 import { COURSES, COURSE_IDS } from '../world/courses';
-import { Track, newProjection } from '../world/track';
+import { Track, newProjection, type CourseId } from '../world/track';
 
 const slide = (over: Partial<DriftInput> = {}): DriftInput => ({
   slipAngle: 0.6, speed: 20, clearance: 4, impact: 0, ...over,
@@ -189,7 +189,7 @@ describe('rival', () => {
   });
 });
 
-function makeSession(course: 'hakone' | 'bayshore', mode: 'drift' | 'chase'): Session {
+function makeSession(course: CourseId, mode: 'drift' | 'chase'): Session {
   return new Session({
     track: new Track(COURSES[course]), mode, car: 'gt43', paint: 0, handling: 'arcade', grip: 0.86, ghost: null,
   });

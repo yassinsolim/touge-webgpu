@@ -143,6 +143,29 @@ input[type="range"] { width: 100%; height: 28px; accent-color: var(--sodium); ba
 .photo .stack { grid-template-columns: 1fr 1fr; margin-top: 12px; }
 .photo .stack button { text-align: center; font-size: 16px; }
 .photo .hint { font-size: 15px; color: var(--dim); margin-bottom: 8px; }
+.tune { right: var(--edge); top: 24px; width: min(400px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); overflow: auto; padding: 20px 22px; background: rgb(9 11 16 / 0.95); }
+/* The drawer covers the right side only, so the setup under it would show at the edges. */
+#ui:has(.tune) :is(.setup, .corner) { visibility: hidden; }
+.tune header { display: flex; justify-content: space-between; align-items: baseline; }
+.tune h2 { margin-bottom: 8px; }
+.tune header p { color: var(--sodium); font-size: 17px; }
+.dyno { display: block; width: 100%; font-size: 11px; }
+.dyno text { fill: var(--dim); }
+.dyno .grid { stroke: var(--faint); stroke-width: 1; }
+.dyno path { fill: none; stroke-width: 2.4; stroke-linejoin: round; }
+.dyno .power { stroke: var(--sodium); }
+.dyno .torque { stroke: var(--ice); }
+.dyno .stock { opacity: 0.35; stroke-width: 1.4; }
+.dyno .peak { fill: var(--sodium); }
+.figures { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; margin: 8px 0 12px; font-variant-numeric: tabular-nums; }
+.figures b { display: block; font-size: 24px; line-height: 1.05; }
+.figures span { font-size: 13px; color: var(--dim); }
+.figures div:nth-child(1) b { color: var(--sodium); }
+.figures div:nth-child(2) b { color: var(--ice); }
+.tweak { margin-top: 8px; }
+.tweak .slider { min-height: 30px; }
+.tweak small { display: block; font-size: 13px; line-height: 1.2; color: var(--dim); }
+.tune .stack { margin-top: 14px; }
 .note { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); background: rgb(9 11 16 / 0.92); padding: 12px 18px; border-radius: 6px; font-size: 16px; opacity: 0; transition: opacity 0.25s; max-width: calc(100vw - 32px); }
 .note.on { opacity: 1; }
 .fatal { position: absolute; inset: 0; display: grid; place-content: center; gap: 10px; padding: 24px; text-align: center; background: #07090d; pointer-events: auto; }

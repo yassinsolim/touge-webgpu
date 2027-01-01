@@ -38,6 +38,19 @@ async function colours(page) {
   }, png);
 }
 
+/** Runs until `done` and returns the median and the lowest of the frame rates seen once a second. */
+async function frameRate(page, done) {
+  const frames = [];
+  const sampling = setInterval(() => snap(page).then((s) => frames.push(s.fps)).catch(() => {}), 1000);
+  try {
+    await done();
+  } finally {
+    clearInterval(sampling);
+  }
+  frames.sort((a, b) => a - b);
+  return { median: frames[frames.length >> 1], lowest: frames[0] };
+}
+
 const game = await launch();
 
 async function scene(name, options, play) {
@@ -143,6 +156,85 @@ try {
     await shot(page, '12-bayshore-speed');
   });
 
+  await scene('tuning', {}, async (page) => {
+    await page.getByRole('button', { name: 'Tune', exact: true }).click();
+    const power = async () => Number(await page.locator('[data-figure=power]').innerText());
+    const curve = () => page.locator('.dyno path.power:not(.stock)').getAttribute('d');
+    const stock = { power: await power(), curve: await curve() };
+    await shot(page, '18-tune-stock');
+    await page.getByRole('slider', { name: 'Turbo boost' }).fill('30');
+    const boosted = { power: await power(), curve: await curve() };
+    check('boost raises the dyno figure', boosted.power > stock.power * 1.1, `${stock.power} to ${boosted.power} PS`);
+    check('boost redraws the curve', boosted.curve !== stock.curve);
+    await page.getByRole('slider', { name: 'Final drive' }).fill('-20');
+    check('final drive moves the curve and not the power', (await curve()) !== boosted.curve && (await power()) === boosted.power);
+    await shot(page, '19-tune-boost');
+    await page.getByRole('button', { name: 'Pro Drift Angle' }).click();
+    check('a preset sets the sliders', (await page.getByRole('slider', { name: 'Steering lock' }).inputValue()) === '56');
+    await page.getByRole('button', { name: 'Done' }).click();
+    await page.reload();
+    await ready(page);
+    await page.getByRole('button', { name: 'Tune', exact: true }).click();
+    check('the tune survives a reload', (await page.getByRole('button', { name: 'Pro Drift Angle' }).getAttribute('aria-pressed')) === 'true');
+  });
+
+  await scene('cockpit', { settings: { atmosphere: 'rain', camera: 'cockpit' } }, async (page) => {
+    await drive(page);
+    await autopilot(page, { limit: 80 });
+    await until(page, () => window.nightfall().progress > 40);
+    await until(page, () => window.nightfall().wiper > 0.2 && window.nightfall().wiper < 0.4);
+    check('the wipers start by themselves in the rain', true);
+    await shot(page, '20-cockpit-rain-wipers');
+    await page.keyboard.press('KeyV');
+    await until(page, () => window.nightfall().wiper === 0);
+    await page.waitForTimeout(1500);
+    check('the wipers park when switched off', (await snap(page)).wiper === 0);
+    await shot(page, '21-cockpit-rain-parked');
+    await page.keyboard.press('KeyV');
+    await until(page, () => window.nightfall().wiper > 0);
+    check('the wipers run when switched on', true);
+  });
+
+  await scene('akina', { settings: { mode: 'chase', rival: 'takumi' } }, async (page) => {
+    await page.getByRole('button', { name: 'Mt. Akina', exact: true }).click();
+    check('the snowy pass opens in snowfall', (await page.getByRole('button', { name: 'Snow', exact: true }).getAttribute('aria-pressed')) === 'true');
+    await drive(page);
+    await autopilot(page, { limit: 85 });
+    await until(page, () => window.nightfall().progress > 60);
+    check('snow falls', (await snap(page)).snowing);
+    check('Akina is drawn', (await colours(page)) > 120);
+    await shot(page, '22-akina-rival');
+    const lap = async () => {
+      await page.keyboard.press('KeyC');
+      await until(page, () => window.nightfall().progress > 276);
+      await shot(page, '23-akina-ice-ahead');
+      await until(page, () => window.nightfall().grip < 0.9);
+      check('ice takes grip away', true, `grip ${(await snap(page)).grip.toFixed(2)}`);
+      await until(page, () => window.nightfall().progress > 380);
+      await shot(page, '24-akina-hairpin');
+      await page.keyboard.press('KeyC');
+      await page.waitForTimeout(1500);
+      await shot(page, '25-akina-cockpit-snow');
+      await page.keyboard.press('KeyC');
+      if (!software) await until(page, () => window.nightfall().view === 'result', null, 400_000);
+    };
+    const { median, lowest } = await frameRate(page, lap);
+    if (software) {
+      await stopPilot(page);
+      await page.keyboard.press('Escape');
+    } else {
+      check('holds 60 fps over a lap of Akina', median > 57, `median ${median.toFixed(1)}, lowest second ${lowest.toFixed(1)}`);
+      check('the rival finishes Akina', (await snap(page)).rivalProgress > 3000);
+      await shot(page, '26-akina-result');
+    }
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: /Export lap telemetry/ }).click()]);
+    await file.saveAs(join(shots, 'akina-telemetry.csv'));
+    const lines = readFileSync(join(shots, 'akina-telemetry.csv'), 'utf8').trimEnd().split('\n');
+    const rows = lines.slice(1).map((l) => l.split(',').map(Number));
+    check('telemetry names its channels', lines[0] === 'distance,time,speed,throttle,brake,steer,gear,rpm,x,y');
+    check('telemetry rows are complete', rows.length > 100 && rows.every((r) => r.length === 10 && r.every(Number.isFinite)), `${rows.length} rows, ${rows.at(-1)[0]} m`);
+  });
+
   await scene('phone', {
     viewport: { width: 844, height: 390 }, deviceScaleFactor: software ? 1 : 2, isMobile: true, hasTouch: true,
     settings: { quality: software ? 'low' : 'medium' },
@@ -189,13 +281,8 @@ try {
     await scene('full lap', { settings: { atmosphere: 'night', car: 'rs86' } }, async (page) => {
       await drive(page);
       await autopilot(page, { slide: true, limit: 130 });
-      const frames = [];
-      const sampling = setInterval(() => snap(page).then((s) => frames.push(s.fps)).catch(() => {}), 1000);
-      await until(page, () => window.nightfall().lap > 1, null, 400_000);
-      clearInterval(sampling);
-      frames.sort((a, b) => a - b);
-      const median = frames[frames.length >> 1];
-      check('holds 60 fps over a lap', median > 57, `median ${median.toFixed(1)}, lowest second ${frames[0].toFixed(1)}`);
+      const { median, lowest } = await frameRate(page, () => until(page, () => window.nightfall().lap > 1, null, 400_000));
+      check('holds 60 fps over a lap', median > 57, `median ${median.toFixed(1)}, lowest second ${lowest.toFixed(1)}`);
       check('the lap left a ghost', (await page.evaluate(() => localStorage.getItem('nightfall.ghost.hakone'))) !== null);
       await until(page, () => window.nightfall().ghostVisible);
       check('the ghost drives the next lap', true);
